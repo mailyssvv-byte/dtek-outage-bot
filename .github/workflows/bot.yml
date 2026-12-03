@@ -2,7 +2,7 @@ name: Outage bot
 on:
   workflow_dispatch:
   schedule:
-    - cron: "3,13,23,33,43,53 * * * *"
+    - cron: "4,14,24,34,44,54 * * * *"
 permissions:
   contents: write
 concurrency:
