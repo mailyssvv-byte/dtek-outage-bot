@@ -36,7 +36,7 @@ class WorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(bot,'STATE',Path(directory)/'state.json'), \
              patch.object(bot,'datetime',Clock), patch.object(bot,'load_data',return_value=source), \
              patch.object(bot,'render',return_value=None), patch.object(bot,'telegram',side_effect=lambda *a: calls.append(a)), \
-             patch.dict('os.environ',{'TELEGRAM_CHAT_ID':'test'}):
+             patch.dict('os.environ',{'TELEGRAM_CHAT_ID':'test','TELEGRAM_BOT_TOKEN':'test-token'}):
             bot.main(); bot.main()
             self.assertEqual([c[0] for c in calls],['sendPhoto','sendMessage'])
             self.assertEqual(calls[0][1]['caption'],'Привіт, селяни! 🙋🏼‍♂️\nОсь ваш графік відключень на 03.12.2026 💡')
@@ -49,7 +49,7 @@ class WorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(bot,'STATE',Path(directory)/'state.json'), \
              patch.object(bot,'load_data',side_effect=OSError()), \
              patch.object(bot,'telegram',side_effect=lambda *a: calls.append(a)), \
-             patch.dict('os.environ',{'TELEGRAM_CHAT_ID':'test'}):
+             patch.dict('os.environ',{'TELEGRAM_CHAT_ID':'test','TELEGRAM_BOT_TOKEN':'test-token'}):
             bot.main(); bot.main()
             self.assertEqual(len(calls),1)
 

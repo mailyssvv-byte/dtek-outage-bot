@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import os
 import urllib.request
@@ -112,6 +113,9 @@ def telegram(method, fields, photo=None):
 def main():
     now=datetime.now(TZ); state=json.loads(STATE.read_text()) if STATE.exists() else {}
     chat=os.environ['TELEGRAM_CHAT_ID']
+    recipient=hmac.new(os.environ['TELEGRAM_BOT_TOKEN'].encode(),chat.encode(),hashlib.sha256).hexdigest()
+    if state.get('recipient') != recipient:
+        state={'recipient':recipient}
     try:
         data=load_data(); last=datetime.fromisoformat(data['lastUpdated'].replace('Z','+00:00'))
         age=(now.astimezone(timezone.utc)-last).total_seconds()
