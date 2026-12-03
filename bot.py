@@ -136,8 +136,10 @@ def main():
         daily=date==now.date().isoformat() and now.hour>=7 and state.get('daily')!=date
         changed=previous != digest
         if changed or daily:
-            reason='Графік на завтра опубліковано' if date != now.date().isoformat() and previous is None else ('Графік оновлено' if changed and previous else 'Графік на день')
-            telegram('sendPhoto',{'chat_id':chat,'caption':reason+'\nПлановий графік; фактичне постачання може відрізнятися.'},render(date,values,data['fact'].get('update','невідомо')))
+            display_date=datetime.fromisoformat(date).strftime('%d.%m.%Y')
+            caption=('Твій графік відключень оновився 🤓' if changed and previous else
+                     f'Привіт, селяни! 🙋🏼‍♂️\nОсь ваш графік відключень на {display_date} 💡')
+            telegram('sendPhoto',{'chat_id':chat,'caption':caption},render(date,values,data['fact'].get('update','невідомо')))
             state['days'][date]=digest
             if daily: state['daily']=date
             STATE.write_text(json.dumps(state))

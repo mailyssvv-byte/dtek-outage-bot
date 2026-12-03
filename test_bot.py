@@ -39,8 +39,10 @@ class WorkflowTests(unittest.TestCase):
              patch.dict('os.environ',{'TELEGRAM_CHAT_ID':'test'}):
             bot.main(); bot.main()
             self.assertEqual([c[0] for c in calls],['sendPhoto','sendMessage'])
+            self.assertEqual(calls[0][1]['caption'],'Привіт, селяни! 🙋🏼‍♂️\nОсь ваш графік відключень на 03.12.2026 💡')
             hours['9']='no'; bot.main()
             self.assertEqual([c[0] for c in calls],['sendPhoto','sendMessage','sendPhoto'])
+            self.assertEqual(calls[2][1]['caption'],'Твій графік відключень оновився 🤓')
 
     def test_source_failure_warns_once(self):
         calls=[]
