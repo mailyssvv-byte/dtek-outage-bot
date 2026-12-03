@@ -53,4 +53,23 @@ class WorkflowTests(unittest.TestCase):
             bot.main(); bot.main()
             self.assertEqual(len(calls),1)
 
+    def test_transition_notifications_once(self):
+        current=[datetime(2026,12,3,7,2,tzinfo=bot.TZ)]
+        hours={str(i): 'yes' for i in range(1,25)}; hours['8']='no'
+        source={'regionId':'kyiv-region','lastUpdated':current[0].isoformat(), 'lastUpdateStatus':{'ok':True},
+                'fact':{'update':'03.12.2026 07:00','data':{str(int(current[0].replace(hour=0,minute=0).timestamp())):{'GPV2.1':hours}}}}
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None): return current[0]
+        calls=[]
+        with tempfile.TemporaryDirectory() as directory, patch.object(bot,'STATE',Path(directory)/'state.json'), \
+             patch.object(bot,'datetime',Clock), patch.object(bot,'load_data',return_value=source), \
+             patch.object(bot,'render',return_value=None), patch.object(bot,'telegram',side_effect=lambda *a: calls.append(a)), \
+             patch.dict('os.environ',{'TELEGRAM_CHAT_ID':'test','TELEGRAM_BOT_TOKEN':'test-token'}):
+            bot.main(); bot.main()
+            self.assertEqual(sum(c[1].get('text','').startswith('Світла немає') for c in calls),1)
+            current[0]+=timedelta(hours=1); source['lastUpdated']=current[0].isoformat()
+            bot.main(); bot.main()
+            self.assertEqual(sum(c[1].get('text','').startswith('Світло є') for c in calls),1)
+
 if __name__ == '__main__': unittest.main()

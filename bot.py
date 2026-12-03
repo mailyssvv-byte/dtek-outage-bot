@@ -128,7 +128,7 @@ def main():
         days={}
         for stamp, groups in data['fact']['data'].items():
             date=datetime.fromtimestamp(int(stamp),TZ).date()
-            if date in (now.date(),now.date()+timedelta(days=1)) and GROUP in groups:
+            if date in (now.date()-timedelta(days=1),now.date(),now.date()+timedelta(days=1)) and GROUP in groups:
                 days[date.isoformat()]=slots(groups[GROUP])
         if now.date().isoformat() not in days:
             raise ValueError('Today schedule missing')
@@ -139,6 +139,7 @@ def main():
         return
     state['stale']=False
     for date, values in sorted(days.items()):
+        if date < now.date().isoformat(): continue
         digest=hashlib.sha256(json.dumps(values).encode()).hexdigest()
         previous=state.setdefault('days',{}).get(date)
         daily=date==now.date().isoformat() and now.hour>=7 and state.get('daily')!=date
@@ -151,18 +152,28 @@ def main():
             state['days'][date]=digest
             if daily: state['daily']=date
             STATE.write_text(json.dumps(state))
-    # Only warn for starts that are still in the future; delayed runs report actual remaining minutes.
+    # Report a transition only within a short grace period; never replay old events.
     for date, values in sorted(days.items()):
+        if date < now.date().isoformat(): continue
         day=datetime.fromisoformat(date).replace(tzinfo=TZ)
         for i,v in enumerate(values):
-            if v!='off' or (i and values[i-1]=='off'): continue
+            previous = values[i-1] if i else days.get((day.date()-timedelta(days=1)).isoformat(), [None]*48)[-1]
             start=day+timedelta(minutes=30*i); minutes=(start-now).total_seconds()/60
             key=start.isoformat()
-            if 0 < minutes <= 30 and key not in state.get('warned',[]):
-                telegram('sendMessage',{'chat_id':chat,'text':f'⚠️ Планове відключення о {start:%H:%M}, приблизно через {int(minutes)} хв. Фактичний час може відрізнятися.'})
-                state.setdefault('warned',[]).append(key); STATE.write_text(json.dumps(state))
+            if v=='off' and previous not in ('off',None):
+                if 0 < minutes <= 30 and key not in state.get('warned',[]):
+                    remaining=max(1,round(minutes))
+                    telegram('sendMessage',{'chat_id':chat,'text':f'Агов, у тебе планове відключення світла через {remaining} хвилин ☹️'})
+                    state.setdefault('warned',[]).append(key); STATE.write_text(json.dumps(state))
+                if -10 <= minutes <= 0 and 'off:'+key not in state.get('events',[]):
+                    telegram('sendMessage',{'chat_id':chat,'text':'Світла немає ❌\nЗа графіком'})
+                    state.setdefault('events',[]).append('off:'+key); STATE.write_text(json.dumps(state))
+            if v=='on' and previous=='off' and -10 <= minutes <= 0 and 'on:'+key not in state.get('events',[]):
+                telegram('sendMessage',{'chat_id':chat,'text':'Світло є💡\nЗа графіком'})
+                state.setdefault('events',[]).append('on:'+key); STATE.write_text(json.dumps(state))
     state['days']={k:v for k,v in state.get('days',{}).items() if k>=now.date().isoformat()}
     state['warned']=[k for k in state.get('warned',[]) if datetime.fromisoformat(k)>now-timedelta(days=1)]
+    state['events']=[k for k in state.get('events',[]) if datetime.fromisoformat(k.split(':',1)[1])>now-timedelta(days=1)]
     STATE.write_text(json.dumps(state))
 
 if __name__=='__main__': main()
