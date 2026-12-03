@@ -213,6 +213,19 @@ def main():
         print('Schedule source unavailable or stale; no schedule notifications sent.')
         state['stale']=True; STATE.write_text(json.dumps(state))
         return
+    # Publish only the selected queue; never include Telegram credentials or state.
+    try:
+        public_data = {
+            'regionId': 'kyiv-region', 'lastUpdated': data['lastUpdated'],
+            'lastUpdateStatus': {'ok': True},
+            'fact': {'data': {stamp: {GROUP: groups[GROUP]}
+                              for stamp, groups in data['fact']['data'].items()
+                              if GROUP in groups and datetime.fromtimestamp(int(stamp), TZ).date().isoformat() in days}}
+        }
+        Path('home-energy-schedule.tmp').write_text(json.dumps(public_data, ensure_ascii=False))
+        Path('home-energy-schedule.tmp').replace('home-energy-schedule.json')
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        print('HOME ENERGY schedule publication failed; continuing bot notifications.')
     state['stale']=False
     for date, values in sorted(days.items()):
         if date < now.date().isoformat(): continue
@@ -257,3 +270,4 @@ def main():
     STATE.write_text(json.dumps(state))
 
 if __name__=='__main__': main()
+
