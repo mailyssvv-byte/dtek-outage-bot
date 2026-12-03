@@ -8,6 +8,14 @@ import bot
 from bot import slots, intervals
 
 class ScheduleTests(unittest.TestCase):
+    def test_direct_source_parses_schedule_and_rejects_protection_page(self):
+        now=datetime(2026,12,3,6,40,tzinfo=bot.TZ)
+        hours={str(i): 'yes' for i in range(1,25)}
+        fact={'data':{str(int(now.replace(hour=0,minute=0).timestamp())):{'GPV2.1':hours}},'update':'03.12.2026 06:35'}
+        data=bot.parse_direct_page('DisconSchedule.fact = '+json.dumps(fact)+';',now)
+        self.assertEqual(data['fact'],fact)
+        with self.assertRaises(ValueError): bot.parse_direct_page('<html>blocked</html>',now)
+
     def test_half_hours_and_intervals(self):
         hours={str(i): 'yes' for i in range(1,25)}
         hours.update({'1':'no','2':'first','3':'second','24':'no'})

@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import urllib.request
 import urllib.error
 from datetime import datetime, timedelta, timezone
@@ -11,11 +12,49 @@ from PIL import Image, ImageDraw, ImageFont
 
 TZ = ZoneInfo('Europe/Kyiv')
 URL = 'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json'
+DTEK_URL = 'https://www.dtek-krem.com.ua/ua/shutdowns'
 GROUP = os.getenv('DTEK_GROUP') or 'GPV2.1'
 STATE = Path('state.json')
 TIMEOUT = 20
 
+def parse_direct_page(html, fetched_at):
+    match = re.search(r'DisconSchedule\.fact\s*=\s*', html)
+    if not match: raise ValueError('DTEK schedule missing')
+    fact, _ = json.JSONDecoder().raw_decode(html[match.end():].lstrip())
+    if not isinstance(fact, dict) or not isinstance(fact.get('data'), dict):
+        raise ValueError('Invalid DTEK schedule')
+    return {'regionId':'kyiv-region', 'lastUpdated':fetched_at.isoformat(),
+            'lastUpdateStatus':{'ok':True}, 'fact':fact}
+
+def load_direct():
+    from playwright.sync_api import sync_playwright
+    try:
+        with sync_playwright() as p:
+            browser=p.chromium.launch(headless=True)
+            try:
+                page=browser.new_page(locale='uk-UA', timezone_id='Europe/Kyiv')
+                response=page.goto(DTEK_URL, wait_until='domcontentloaded', timeout=60000)
+                if response is None or not response.ok: raise OSError('DTEK unavailable')
+                page.wait_for_timeout(3000)
+                return parse_direct_page(page.content(), datetime.now(timezone.utc))
+            finally:
+                browser.close()
+    except Exception as exc:
+        raise OSError('Direct DTEK request failed') from exc
+
 def load_data():
+    try:
+        data=load_direct()
+        today=datetime.now(TZ).date()
+        available=False
+        for stamp, groups in data['fact']['data'].items():
+            if datetime.fromtimestamp(int(stamp),TZ).date()==today and GROUP in groups:
+                slots(groups[GROUP]); available=True
+        if not available: raise ValueError('Today schedule missing')
+        print('Source: DTEK direct')
+        return data
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        print('Direct DTEK unavailable; checking backup source')
     request = urllib.request.Request(URL, headers={'User-Agent': 'PersonalOutageBot/1.0', 'Cache-Control': 'no-cache'})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         data = json.load(response)
