@@ -43,6 +43,44 @@ def intervals(values, kind):
             result.append(f'{fmt(start)}–{fmt(i)}'); start=None
     return result
 
+def schedule_changes(old, new):
+    """Describe changes without guessing how overlapping outages correspond."""
+    def runs(values):
+        out=[]; start=None
+        for i, v in enumerate(values + [None]):
+            if v == 'off' and start is None: start=i
+            elif v != 'off' and start is not None: out.append((start,i)); start=None
+        return out
+    def fmt(span):
+        a,b=span
+        return f'{a//2:02d}:{a%2*30:02d}–{b//2:02d}:{b%2*30:02d}'
+    before, after = runs(old), runs(new)
+    uncertain=[i for i,(a,b) in enumerate(zip(old,new)) if a!=b and 'maybe' in (a,b)]
+    if uncertain:
+        return '🟡 Змінилися періоди з можливими відключеннями. Перевірте новий графік.'
+    overlaps=lambda a,b: max(a[0],b[0]) < min(a[1],b[1])
+    changes=[]; handled_old=set(); handled_new=set()
+    for i,a in enumerate(before):
+        matches=[j for j,b in enumerate(after) if overlaps(a,b)]
+        if len(matches)!=1: continue
+        j=matches[0]; b=after[j]
+        if sum(overlaps(x,b) for x in before)!=1: continue
+        handled_old.add(i); handled_new.add(j)
+        if a==b: continue
+        if b[0]<=a[0] and b[1]>=a[1]: label='⏳ Відключення подовжили'
+        elif b[0]>=a[0] and b[1]<=a[1]: label='⚡️ Відключення скоротили'
+        else: label='🕒 Час відключення змінили'
+        changes.append(f'{label}: було {fmt(a)}, стало {fmt(b)}.')
+    for i,a in enumerate(before):
+        if i not in handled_old and not any(overlaps(a,b) for b in after):
+            changes.append(f'✅ Скасували відключення: {fmt(a)}.')
+    for j,b in enumerate(after):
+        if j not in handled_new and not any(overlaps(a,b) for a in before):
+            changes.append(f'❌ Додали відключення: {fmt(b)}.')
+    if any(i not in handled_old and any(overlaps(a,b) for b in after) for i,a in enumerate(before)):
+        changes.append('🕒 Змінилися кілька суміжних відключень. Перевірте новий графік.')
+    return '\n'.join(changes) or 'Деталі змін дивіться на графіку.'
+
 def font(size):
     for p in ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf','/System/Library/Fonts/Supplemental/Arial.ttf']:
         if Path(p).exists(): return ImageFont.truetype(p,size)
@@ -148,10 +186,19 @@ def main():
             display_date=datetime.fromisoformat(date).strftime('%d.%m.%Y')
             caption=('Твій графік відключень оновився 🤓' if changed and previous else
                      f'Привіт, селяни! 🙋🏼‍♂️\nОсь ваш графік відключень на {display_date} 💡')
+            old_values=state.get('schedules',{}).get(date)
+            if changed and previous and isinstance(old_values,list) and len(old_values)==48:
+                caption += '\n\n' + schedule_changes(old_values,values)
+                if len(caption)>1024:
+                    caption=f'Твій графік відключень оновився 🤓\n\nЗмін багато — дивіться деталі на графіку.'
             telegram('sendPhoto',{'chat_id':chat,'caption':caption},render(date,values,data['fact'].get('update','невідомо')))
             state['days'][date]=digest
+            state.setdefault('schedules',{})[date]=values
             if daily: state['daily']=date
             STATE.write_text(json.dumps(state))
+        else:
+            # Upgrade older state files without sending a duplicate picture.
+            state.setdefault('schedules',{})[date]=values
     # Report a transition only within a short grace period; never replay old events.
     for date, values in sorted(days.items()):
         if date < now.date().isoformat(): continue
@@ -172,6 +219,7 @@ def main():
                 telegram('sendMessage',{'chat_id':chat,'text':'Світло є💡\nЗа графіком'})
                 state.setdefault('events',[]).append('on:'+key); STATE.write_text(json.dumps(state))
     state['days']={k:v for k,v in state.get('days',{}).items() if k>=now.date().isoformat()}
+    state['schedules']={k:v for k,v in state.get('schedules',{}).items() if k>=now.date().isoformat()}
     state['warned']=[k for k in state.get('warned',[]) if datetime.fromisoformat(k)>now-timedelta(days=1)]
     state['events']=[k for k in state.get('events',[]) if datetime.fromisoformat(k.split(':',1)[1])>now-timedelta(days=1)]
     STATE.write_text(json.dumps(state))

@@ -22,6 +22,21 @@ class ScheduleTests(unittest.TestCase):
         hours={str(i): 'yes' for i in range(1,25)}; hours['1']='mfirst'
         self.assertEqual(slots(hours)[:2],['maybe','on'])
 
+    def test_changes(self):
+        def schedule(*pairs):
+            result=['on']*48
+            for a,b in pairs: result[a:b]=['off']*(b-a)
+            return result
+        cases=[(schedule((32,36)),schedule((32,38)),'подовжили'),
+               (schedule((32,38)),schedule((32,36)),'скоротили'),
+               (schedule((32,36)),schedule((34,38)),'Час відключення змінили'),
+               (schedule(),schedule((32,36)),'Додали'),
+               (schedule((32,36)),schedule(),'Скасували')]
+        for old,new,label in cases:
+            with self.subTest(label=label): self.assertIn(label,bot.schedule_changes(old,new))
+        old=schedule((32,36)); new=old.copy(); new[33]='maybe'
+        self.assertIn('можливими',bot.schedule_changes(old,new))
+
 class WorkflowTests(unittest.TestCase):
     def test_first_run_change_and_warning_deduplication(self):
         now=datetime(2026,12,3,6,40,tzinfo=bot.TZ)
@@ -42,7 +57,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(calls[0][1]['caption'],'Привіт, селяни! 🙋🏼‍♂️\nОсь ваш графік відключень на 03.12.2026 💡')
             hours['9']='no'; bot.main()
             self.assertEqual([c[0] for c in calls],['sendPhoto','sendMessage','sendPhoto'])
-            self.assertEqual(calls[2][1]['caption'],'Твій графік відключень оновився 🤓')
+            self.assertIn('Відключення подовжили: було 07:00–08:00, стало 07:00–09:00',calls[2][1]['caption'])
 
     def test_source_failure_warns_once(self):
         calls=[]
