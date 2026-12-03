@@ -199,7 +199,7 @@ def main():
         else:
             # Upgrade older state files without sending a duplicate picture.
             state.setdefault('schedules',{})[date]=values
-    # Report a transition only within a short grace period; never replay old events.
+    # Warn about upcoming planned outages; actual transitions come from Deye.
     for date, values in sorted(days.items()):
         if date < now.date().isoformat(): continue
         day=datetime.fromisoformat(date).replace(tzinfo=TZ)
@@ -212,16 +212,10 @@ def main():
                     remaining=max(1,round(minutes))
                     telegram('sendMessage',{'chat_id':chat,'text':f'Агов, у тебе планове відключення світла через {remaining} хвилин ☹️'})
                     state.setdefault('warned',[]).append(key); STATE.write_text(json.dumps(state))
-                if -10 <= minutes <= 0 and 'off:'+key not in state.get('events',[]):
-                    telegram('sendMessage',{'chat_id':chat,'text':'Світла немає ❌\nЗа графіком'})
-                    state.setdefault('events',[]).append('off:'+key); STATE.write_text(json.dumps(state))
-            if v=='on' and previous=='off' and -10 <= minutes <= 0 and 'on:'+key not in state.get('events',[]):
-                telegram('sendMessage',{'chat_id':chat,'text':'Світло є💡\nЗа графіком'})
-                state.setdefault('events',[]).append('on:'+key); STATE.write_text(json.dumps(state))
     state['days']={k:v for k,v in state.get('days',{}).items() if k>=now.date().isoformat()}
     state['schedules']={k:v for k,v in state.get('schedules',{}).items() if k>=now.date().isoformat()}
     state['warned']=[k for k in state.get('warned',[]) if datetime.fromisoformat(k)>now-timedelta(days=1)]
-    state['events']=[k for k in state.get('events',[]) if datetime.fromisoformat(k.split(':',1)[1])>now-timedelta(days=1)]
+    state.pop('events',None)
     STATE.write_text(json.dumps(state))
 
 if __name__=='__main__': main()

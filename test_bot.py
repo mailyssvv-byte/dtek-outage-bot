@@ -68,7 +68,7 @@ class WorkflowTests(unittest.TestCase):
             bot.main(); bot.main()
             self.assertEqual(len(calls),1)
 
-    def test_transition_notifications_once(self):
+    def test_planned_transitions_do_not_send_messages(self):
         current=[datetime(2026,12,3,7,2,tzinfo=bot.TZ)]
         hours={str(i): 'yes' for i in range(1,25)}; hours['8']='no'
         source={'regionId':'kyiv-region','lastUpdated':current[0].isoformat(), 'lastUpdateStatus':{'ok':True},
@@ -82,9 +82,9 @@ class WorkflowTests(unittest.TestCase):
              patch.object(bot,'render',return_value=None), patch.object(bot,'telegram',side_effect=lambda *a: calls.append(a)), \
              patch.dict('os.environ',{'TELEGRAM_CHAT_ID':'test','TELEGRAM_BOT_TOKEN':'test-token'}):
             bot.main(); bot.main()
-            self.assertEqual(sum(c[1].get('text','').startswith('Світла немає') for c in calls),1)
+            self.assertEqual(sum(c[1].get('text','').startswith('Світла немає') for c in calls),0)
             current[0]+=timedelta(hours=1); source['lastUpdated']=current[0].isoformat()
             bot.main(); bot.main()
-            self.assertEqual(sum(c[1].get('text','').startswith('Світло є') for c in calls),1)
+            self.assertEqual(sum(c[1].get('text','').startswith('Світло є') for c in calls),0)
 
 if __name__ == '__main__': unittest.main()
