@@ -1,0 +1,75 @@
+name: Test direct DTEK schedule
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-direct-access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install browser
+        run: |
+          python -m pip install 'playwright==1.57.0'
+          python -m playwright install --with-deps chromium
+      - name: Check DTEK schedule (read only)
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from datetime import datetime, timedelta
+          from zoneinfo import ZoneInfo
+          from playwright.sync_api import sync_playwright
+
+          url = 'https://www.dtek-krem.com.ua/ua/shutdowns'
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              context = browser.new_context(locale='uk-UA', timezone_id='Europe/Kyiv')
+              page = context.new_page()
+              try:
+                  response = page.goto(url, wait_until='domcontentloaded', timeout=90000)
+                  print('HTTP status:', response.status if response else 'unknown')
+                  page.wait_for_timeout(3000)
+                  html = page.content()
+              finally:
+                  browser.close()
+
+          match = re.search(r'DisconSchedule\.fact\s*=\s*', html)
+          if not match:
+              raise SystemExit('Schedule data not found; access may be blocked or the page format changed.')
+          try:
+              fact, _ = json.JSONDecoder().raw_decode(html[match.end():].lstrip())
+          except json.JSONDecodeError:
+              raise SystemExit('Schedule data could not be decoded as JSON.')
+          data = fact.get('data')
+          if not isinstance(data, dict):
+              raise SystemExit('No valid dated schedule data available.')
+          tz = ZoneInfo('Europe/Kyiv')
+          today = datetime.now(tz).date()
+          found = {}
+          allowed = {'yes', 'no', 'first', 'second', 'maybe', 'mfirst', 'msecond'}
+          for stamp, groups in data.items():
+              try:
+                  day = datetime.fromtimestamp(int(stamp), tz).date()
+              except (ValueError, TypeError, OverflowError):
+                  continue
+              if day not in (today, today + timedelta(days=1)) or not isinstance(groups, dict):
+                  continue
+              hours = groups.get('GPV2.1')
+              if not isinstance(hours, dict) or set(hours) != {str(i) for i in range(1, 25)} or any(v not in allowed for v in hours.values()):
+                  raise SystemExit(f'Incomplete or unrecognized queue 2.1 data for {day}.')
+              found[str(day)] = True
+          if str(today) not in found:
+              raise SystemExit('No valid queue 2.1 data for today.')
+          print('Queue 2.1: valid daily schedule for', ', '.join(sorted(found)))
+          print('DTEK schedule update:', fact.get('update', 'not provided'))
+          if str(today + timedelta(days=1)) not in found:
+              print('Tomorrow: not published or unavailable; this is not a test failure.')
+          print('Success: schedule structure was read; freshness and completeness against the website still require verification.')
+          PY
