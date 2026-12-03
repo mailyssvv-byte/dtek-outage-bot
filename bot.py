@@ -56,28 +56,32 @@ def render(date, values, updated):
     d.text((82,64),'ЧЕРГА '+GROUP.replace('GPV',''),font=font(18),fill=ink)
     d.text((65,112),'Графік відключень',font=font(42),fill=ink)
     d.text((66,172),date,font=font(26),fill=muted)
-    d.text((66,218),'Плановий графік · кожна смужка — 30 хвилин',font=font(19),fill=muted)
+    d.text((66,218),'Плановий графік · кожен рядок — одна година',font=font(19),fill=muted)
     for col in range(2):
         x=65+col*450
         d.rounded_rectangle((x,264,x+420,882),16,fill='#f7f9fb',outline='#dbe1e8',width=2)
         d.text((x+22,282),'ЧАС',font=font(19),fill=muted)
-        d.text((x+204,282),'00–30',font=font(17),fill=muted)
-        d.text((x+305,282),'30–00',font=font(17),fill=muted)
+        d.text((x+230,282),'СТАН',font=font(19),fill=muted)
         for row in range(12):
             hour=col*12+row; y=320+row*46
             d.line((x+16,y,x+404,y),fill='#e3e8ee',width=1)
             d.text((x+22,y+10),f'{hour:02d}:00 – {hour+1:02d}:00',font=font(19),fill=ink)
-            for half in range(2):
-                status=values[hour*2+half]
-                color={'on':'#d7f3e4','off':'#fbdad9','maybe':'#fff0bd'}[status]
-                label={'on':'Є','off':'НЕМАЄ','maybe':'МОЖЛ.'}[status]
-                xx=x+188+half*103
-                d.rounded_rectangle((xx,y+5,xx+92,y+40),8,fill=color)
-                d.text((xx+9,y+12),label,font=font(15),fill=ink)
+            first, second=values[hour*2:hour*2+2]
+            color={'on':'#d7f3e4','off':'#fbdad9','maybe':'#fff0bd'}
+            xx=x+200
+            if first == second:
+                d.rounded_rectangle((xx,y+5,xx+195,y+40),8,fill=color[first])
+                label={'on':'Є СВІТЛО','off':'НЕМАЄ СВІТЛА','maybe':'МОЖЛИВО НЕМАЄ'}[first]
+                d.text((xx+12,y+13),label,font=font(14),fill=ink)
+            else:
+                d.rectangle((xx,y+5,xx+195,y+22),fill=color[first])
+                d.rectangle((xx,y+23,xx+195,y+40),fill=color[second])
+                d.line((xx,y+22,xx+195,y+22),fill='white',width=1)
     d.text((65,915),f"Зі світлом  {values.count('on')/2:g} год",font=font(24),fill='#168453')
     d.text((390,915),f"Без світла  {values.count('off')/2:g} год",font=font(24),fill='#cb4343')
     if values.count('maybe'): d.text((700,920),f"Можливо: {values.count('maybe')/2:g} год",font=font(16),fill='#a87500')
-    d.text((65,970),'Планові відключення',font=font(22),fill=ink)
+    d.text((65,960),'Поділена клітинка: верх — перші 30 хв, низ — другі 30 хв',font=font(16),fill=muted)
+    d.text((65,995),'Планові відключення',font=font(22),fill=ink)
     text=', '.join(intervals(values,'off')) or 'Не заплановано'
     # Wrap long interval lists to keep every interval visible.
     lines=[]; line=''
@@ -86,8 +90,8 @@ def render(date, values, updated):
         if d.textlength(candidate,font=font(19))>850 and line: lines.append(line); line=item
         else: line=candidate
     if line: lines.append(line)
-    for n,line in enumerate(lines): d.text((65,1005+n*25),line,font=font(19),fill=muted)
-    footer=max(1090,1010+len(lines)*25)
+    for n,line in enumerate(lines): d.text((65,1030+n*25),line,font=font(19),fill=muted)
+    footer=max(1110,1035+len(lines)*25)
     d.line((65,footer,935,footer),fill='#e3e8ee',width=2)
     d.text((65,footer+25),f'Оновлено: {updated}',font=font(18),fill=ink)
     d.text((65,footer+55),'ДТЕК · дані через стороннє джерело',font=font(17),fill=muted)
