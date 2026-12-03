@@ -1,0 +1,158 @@
+import hashlib
+import json
+import os
+import urllib.request
+import urllib.error
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+from PIL import Image, ImageDraw, ImageFont
+
+TZ = ZoneInfo('Europe/Kyiv')
+URL = 'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json'
+GROUP = os.getenv('DTEK_GROUP') or 'GPV2.1'
+STATE = Path('state.json')
+TIMEOUT = 20
+
+def load_data():
+    request = urllib.request.Request(URL, headers={'User-Agent': 'PersonalOutageBot/1.0', 'Cache-Control': 'no-cache'})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        data = json.load(response)
+    if data.get('regionId') != 'kyiv-region' or not isinstance(data.get('fact', {}).get('data'), dict):
+        raise ValueError('Invalid source data')
+    return data
+
+def slots(day):
+    result = []
+    mapping = {'yes': ('on','on'), 'no': ('off','off'), 'first': ('off','on'), 'second': ('on','off'),
+               'maybe': ('maybe','maybe'), 'mfirst': ('maybe','on'), 'msecond': ('on','maybe')}
+    if set(day) != {str(i) for i in range(1,25)}:
+        raise ValueError('Incomplete schedule')
+    for i in range(1,25):
+        if day[str(i)] not in mapping: raise ValueError('Unknown schedule value')
+        result.extend(mapping[day[str(i)]])
+    return result
+
+def intervals(values, kind):
+    result=[]; start=None
+    for i, value in enumerate(values + [None]):
+        if value == kind and start is None: start=i
+        if value != kind and start is not None:
+            fmt=lambda n: f'{n//2:02d}:{(n%2)*30:02d}'
+            result.append(f'{fmt(start)}–{fmt(i)}'); start=None
+    return result
+
+def font(size):
+    for p in ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf','/System/Library/Fonts/Supplemental/Arial.ttf']:
+        if Path(p).exists(): return ImageFont.truetype(p,size)
+    return ImageFont.load_default()
+
+def render(date, values, updated):
+    im=Image.new('RGB',(1000,1330),'#f4f6f8'); d=ImageDraw.Draw(im)
+    ink='#172746'; muted='#637184'
+    d.rounded_rectangle((30,25,970,1300),28,fill='white')
+    d.rounded_rectangle((65,58,217,94),18,fill='#fff1a8')
+    d.text((82,64),'ЧЕРГА '+GROUP.replace('GPV',''),font=font(18),fill=ink)
+    d.text((65,112),'Графік відключень',font=font(42),fill=ink)
+    d.text((66,172),date,font=font(26),fill=muted)
+    d.text((66,218),'Плановий графік · кожна смужка — 30 хвилин',font=font(19),fill=muted)
+    for col in range(2):
+        x=65+col*450
+        d.rounded_rectangle((x,264,x+420,882),16,fill='#f7f9fb',outline='#dbe1e8',width=2)
+        d.text((x+22,282),'ЧАС',font=font(19),fill=muted)
+        d.text((x+204,282),'00–30',font=font(17),fill=muted)
+        d.text((x+305,282),'30–00',font=font(17),fill=muted)
+        for row in range(12):
+            hour=col*12+row; y=320+row*46
+            d.line((x+16,y,x+404,y),fill='#e3e8ee',width=1)
+            d.text((x+22,y+10),f'{hour:02d}:00 – {hour+1:02d}:00',font=font(19),fill=ink)
+            for half in range(2):
+                status=values[hour*2+half]
+                color={'on':'#d7f3e4','off':'#fbdad9','maybe':'#fff0bd'}[status]
+                label={'on':'Є','off':'НЕМАЄ','maybe':'МОЖЛ.'}[status]
+                xx=x+188+half*103
+                d.rounded_rectangle((xx,y+5,xx+92,y+40),8,fill=color)
+                d.text((xx+9,y+12),label,font=font(15),fill=ink)
+    d.text((65,915),f"Зі світлом  {values.count('on')/2:g} год",font=font(24),fill='#168453')
+    d.text((390,915),f"Без світла  {values.count('off')/2:g} год",font=font(24),fill='#cb4343')
+    if values.count('maybe'): d.text((700,920),f"Можливо: {values.count('maybe')/2:g} год",font=font(16),fill='#a87500')
+    d.text((65,970),'Планові відключення',font=font(22),fill=ink)
+    text=', '.join(intervals(values,'off')) or 'Не заплановано'
+    # Wrap long interval lists to keep every interval visible.
+    lines=[]; line=''
+    for item in text.split(', '):
+        candidate=(line+', ' if line else '')+item
+        if d.textlength(candidate,font=font(19))>850 and line: lines.append(line); line=item
+        else: line=candidate
+    if line: lines.append(line)
+    for n,line in enumerate(lines): d.text((65,1005+n*25),line,font=font(19),fill=muted)
+    footer=max(1090,1010+len(lines)*25)
+    d.line((65,footer,935,footer),fill='#e3e8ee',width=2)
+    d.text((65,footer+25),f'Оновлено: {updated}',font=font(18),fill=ink)
+    d.text((65,footer+55),'ДТЕК · дані через стороннє джерело',font=font(17),fill=muted)
+    d.text((65,footer+85),'Фактичне електропостачання може відрізнятися від графіка',font=font(16),fill=muted)
+    path=Path('schedule.png'); im.save(path); return path
+
+def telegram(method, fields, photo=None):
+    token=os.environ['TELEGRAM_BOT_TOKEN']; boundary='----DtekBotBoundary7c2b'
+    body=bytearray()
+    def add(name, value, filename=None):
+        body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"'.encode())
+        if filename: body.extend(f'; filename="{filename}"\r\nContent-Type: image/png'.encode())
+        body.extend(b'\r\n\r\n'); body.extend(value if isinstance(value,bytes) else str(value).encode()); body.extend(b'\r\n')
+    for k,v in fields.items(): add(k,v)
+    if photo: add('photo',photo.read_bytes(),'schedule.png')
+    body.extend(f'--{boundary}--\r\n'.encode())
+    req=urllib.request.Request(f'https://api.telegram.org/bot{token}/{method}',data=bytes(body),headers={'Content-Type':f'multipart/form-data; boundary={boundary}'})
+    try:
+        with urllib.request.urlopen(req,timeout=TIMEOUT) as resp: result=json.load(resp)
+    except Exception: raise RuntimeError('Telegram request failed') from None
+    if not result.get('ok'): raise RuntimeError('Telegram rejected request')
+
+def main():
+    now=datetime.now(TZ); state=json.loads(STATE.read_text()) if STATE.exists() else {}
+    chat=os.environ['TELEGRAM_CHAT_ID']
+    try:
+        data=load_data(); last=datetime.fromisoformat(data['lastUpdated'].replace('Z','+00:00'))
+        age=(now.astimezone(timezone.utc)-last).total_seconds()
+        if age > 3600 or age < -300 or not data.get('lastUpdateStatus',{}).get('ok'):
+            raise ValueError('Stale source')
+        days={}
+        for stamp, groups in data['fact']['data'].items():
+            date=datetime.fromtimestamp(int(stamp),TZ).date()
+            if date in (now.date(),now.date()+timedelta(days=1)) and GROUP in groups:
+                days[date.isoformat()]=slots(groups[GROUP])
+        if now.date().isoformat() not in days:
+            raise ValueError('Today schedule missing')
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        if not state.get('stale'):
+            telegram('sendMessage',{'chat_id':chat,'text':'⚠️ Джерело графіка недоступне або дані застаріли. Перевірте офіційний сайт ДТЕК.'})
+            state['stale']=True; STATE.write_text(json.dumps(state))
+        return
+    state['stale']=False
+    for date, values in sorted(days.items()):
+        digest=hashlib.sha256(json.dumps(values).encode()).hexdigest()
+        previous=state.setdefault('days',{}).get(date)
+        daily=date==now.date().isoformat() and now.hour>=7 and state.get('daily')!=date
+        changed=previous != digest
+        if changed or daily:
+            reason='Графік на завтра опубліковано' if date != now.date().isoformat() and previous is None else ('Графік оновлено' if changed and previous else 'Графік на день')
+            telegram('sendPhoto',{'chat_id':chat,'caption':reason+'\nПлановий графік; фактичне постачання може відрізнятися.'},render(date,values,data['fact'].get('update','невідомо')))
+            state['days'][date]=digest
+            if daily: state['daily']=date
+            STATE.write_text(json.dumps(state))
+    # Only warn for starts that are still in the future; delayed runs report actual remaining minutes.
+    for date, values in sorted(days.items()):
+        day=datetime.fromisoformat(date).replace(tzinfo=TZ)
+        for i,v in enumerate(values):
+            if v!='off' or (i and values[i-1]=='off'): continue
+            start=day+timedelta(minutes=30*i); minutes=(start-now).total_seconds()/60
+            key=start.isoformat()
+            if 0 < minutes <= 30 and key not in state.get('warned',[]):
+                telegram('sendMessage',{'chat_id':chat,'text':f'⚠️ Планове відключення о {start:%H:%M}, приблизно через {int(minutes)} хв. Фактичний час може відрізнятися.'})
+                state.setdefault('warned',[]).append(key); STATE.write_text(json.dumps(state))
+    state['days']={k:v for k,v in state.get('days',{}).items() if k>=now.date().isoformat()}
+    state['warned']=[k for k in state.get('warned',[]) if datetime.fromisoformat(k)>now-timedelta(days=1)]
+    STATE.write_text(json.dumps(state))
+
+if __name__=='__main__': main()
