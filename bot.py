@@ -171,9 +171,8 @@ def main():
         if now.date().isoformat() not in days:
             raise ValueError('Today schedule missing')
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
-        if not state.get('stale'):
-            telegram('sendMessage',{'chat_id':chat,'text':'⚠️ Джерело графіка недоступне або дані застаріли. Перевірте офіційний сайт ДТЕК.'})
-            state['stale']=True; STATE.write_text(json.dumps(state))
+        print('Schedule source unavailable or stale; no schedule notifications sent.')
+        state['stale']=True; STATE.write_text(json.dumps(state))
         return
     state['stale']=False
     for date, values in sorted(days.items()):

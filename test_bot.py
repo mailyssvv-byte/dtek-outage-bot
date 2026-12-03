@@ -59,14 +59,14 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual([c[0] for c in calls],['sendPhoto','sendMessage','sendPhoto'])
             self.assertIn('Відключення подовжили: було 07:00–08:00, стало 07:00–09:00',calls[2][1]['caption'])
 
-    def test_source_failure_warns_once(self):
+    def test_source_failure_is_silent(self):
         calls=[]
         with tempfile.TemporaryDirectory() as directory, patch.object(bot,'STATE',Path(directory)/'state.json'), \
              patch.object(bot,'load_data',side_effect=OSError()), \
              patch.object(bot,'telegram',side_effect=lambda *a: calls.append(a)), \
              patch.dict('os.environ',{'TELEGRAM_CHAT_ID':'test','TELEGRAM_BOT_TOKEN':'test-token'}):
             bot.main(); bot.main()
-            self.assertEqual(len(calls),1)
+            self.assertEqual(len(calls),0)
 
     def test_planned_transitions_do_not_send_messages(self):
         current=[datetime(2026,12,3,7,2,tzinfo=bot.TZ)]
